@@ -80,6 +80,8 @@ dataset/synthetic_minute_data.csv
 dataset/synthetic_minute_data_clean.csv
 dataset/edge_cases_v2.csv
 dataset/edge_cases_v2_eblnn.csv
+dataset/edge_cases_cop_v3.csv
+dataset/edge_cases_cop_v3_eblnn.csv
 dataset/real_furnace_eblnn.csv
 dataset/merged_eblnn_dataset.csv
 dataset/final_data.csv
@@ -100,3 +102,17 @@ eblnn/data/
 # ── Plots (regenerated) ─────────────────────────────────────────
 dataset/plots_edge_cases/
 eblnn/results/plots/
+
+# Local experiment archives and manuscript transfer bundle
+/energy-validation-v1.tar.gz
+/final-cop-retrain-cuda-v1.tar.gz
+/docs/research/energy_analysis.zip
+
+# LaTeX build intermediates for research manuscripts
+/docs/research/**/*.aux
+/docs/research/**/*.bbl
+/docs/research/**/*.blg
+/docs/research/**/*.fdb_latexmk
+/docs/research/**/*.fls
+/docs/research/**/*.out
+/docs/research/**/*.synctex.gz

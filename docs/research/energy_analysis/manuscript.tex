@@ -1,0 +1,360 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\emergencystretch}{3em}
+\raggedbottom
+\graphicspath{{./}{figures/}}
+
+\title{Energy-Landscape Analysis for Inspectable Furnace Control and Monitoring Using an Energy-Based Liquid Neural Network}
+
+
+
+\author{
+    \IEEEauthorblockN{Abu Huzaifah bin Haji Bidin}
+    \IEEEauthorblockA{
+        \textit{Faculty of Management Science and Computing}\\
+        \textit{Universiti Teknologi PETRONAS}\\
+        Seri Iskandar, Malaysia\\
+        abu\_25002382@utp.edu.my
+    }
+    \and
+    \IEEEauthorblockN{Nurul Aida bt Othman}
+    \IEEEauthorblockA{
+        \textit{Faculty of Management Science and Computing}\\
+        \textit{Universiti Teknologi PETRONAS}\\
+        Seri Iskandar, Malaysia\\
+        nurulaida.osman@utp.edu.my
+    }
+}
+
+
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Predictive accuracy alone does not show whether a neural-network anomaly score reflects engineering operating constraints. This study examines disturbance responses of an Energy-Based Liquid Neural Network (EB-LNN) and whether engineering-informed ranking separates selected abnormal furnace scenarios. In retrospective tests, the contrastively trained model was sensitive to some disturbances but remained near chance for lower oxygen-drift levels (AUROC 0.496 and 0.516). Across the full archive, a separately trained model separated all six generated scenario families from historical sequences (AUROC 1.000 for each family). The findings show that energy response depends on disturbance direction and that ranking supervision can align scores with the specified scenarios. Since those scenarios were represented during training and evaluation, the results do not demonstrate generalisation to unseen faults or establish safe operation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+critical operating parameters, energy-based model, energy landscape, furnace safety, industrial process monitoring, liquid neural network, physics-informed augmentation, sensor drift
+\end{IEEEkeywords}
+
+\section{Introduction}\label{introduction}
+
+Neural networks have been applied to industrial process modelling, monitoring, prediction, fault diagnosis, and optimisation \cite{qin2012,ge2017,ji2022review,zhao2026review}. Their use in these tasks is supported by their ability to represent nonlinear relationships in process data, while recurrent models also represent temporal dependencies \cite{ge2017,ji2022review,hasani2022closed}. Reviews of process systems describe data-driven methods as useful where mechanistic knowledge is incomplete or process data are complex and high-dimensional \cite{ji2022review,zhao2026review}.
+
+Predictive accuracy measures agreement with selected targets and test data; by itself, it does not establish consistency with physical relationships or engineering operating constraints \cite{mousa2025,velioglu2025}. In process monitoring, researchers have therefore studied methods that connect model outputs to process variables, alarm limits, and operator-facing explanations \cite{bhakte2023,harinarayan2022}. These concerns do not imply that neural networks are inherently unsafe: physics-informed and knowledge-based approaches provide ways to include process information, although their conclusions remain tied to the constraints and data used in each study \cite{allen2024,mousa2025,li2026}.
+
+Several approaches already connect predictions to engineering knowledge. Alarm limits, feature attributions, and counterfactual explanations can help engineers interpret monitoring results \cite{bhakte2023,harinarayan2022}. Other approaches incorporate process relationships into anomaly detection \cite{allen2024,li2026} or impose physical constraints during model training \cite{velioglu2025,mousa2025}.
+
+This paper focuses on the distinction between statistical unusualness and engineering-defined abnormality. Energy scores have been used for fault detection in multivariate Tennessee Eastman process time series and for broader anomaly or out-of-distribution ranking \cite{goswami2023energy,zhai2016deep,grathwohl2020classifier,liu2020energy}. These studies evaluate their scores on specified datasets and scenarios; they do not make a learned score equivalent to an engineering operating limit. In our Study A, the model-generated negatives are samples from the contrastive training procedure, not labelled plant faults or safety violations (Section~\ref{study-a-model}). We therefore interpret energy as a learned compatibility score under the training objective, not as a direct measure of safety or risk \cite{lecun2006tutorial}. This motivates testing how the score responds across disturbance directions and how explicit engineering supervision affects its alignment with selected operating conditions.
+
+We use an Energy-Based Liquid Neural Network (EB-LNN) to examine sequence-level energy response in furnace monitoring. The model combines a Closed-form Continuous-time (CfC) recurrent backbone with prediction and energy heads (Sections~\ref{study-a-model} and~\ref{cop-objective}). Liquid time-constant networks formulate recurrent dynamics in continuous time, and CfC networks provide a closed-form approach to these dynamics \cite{hasani2021liquid,hasani2022closed}. The model's energy head returns a scalar sequence score, while the ranking objective informed by critical operating parameters (COPs) encourages higher scores for the selected generated scenarios (Section~\ref{cop-objective}). This design allows us to examine alignment with the specified conditions; it does not make the score a complete explanation or a formal safety mechanism.
+
+The study has three empirical objectives:
+\begin{enumerate}
+  \item Characterise how the EB-LNN energy landscape responds to controlled disturbance directions and severities.
+  \item Examine the relationship between learned energy scores and engineering-defined abnormal conditions represented by the available COP scenarios.
+  \item Characterise energy separation in the selected furnace scenarios after COP-informed ranking.
+\end{enumerate}
+Study A analyses three archived contrastive models under fourteen observation-disturbance probes (Section~\ref{study-a}). Study B analyses one COP-ranked model using six scenario families generated from a facility-controlled COP envelope and analytical balances parameterised using quantities estimated by a physics-informed neural network (PINN) (Section~\ref{study-b}). The protocols differ in training data, split design, and seed count; consequently, the studies do not provide a controlled before-and-after estimate of COP supervision. The contribution is an empirical characterisation of disturbance-dependent energy response and a separate evaluation of energy separation for the supplied COP-defined scenarios.
+
+\section{Related work}\label{related-work}
+
+\subsection{Industrial process monitoring and fault diagnosis}
+Industrial process monitoring includes multivariate statistical, machine-learning, and deep-learning approaches for detecting and diagnosing deviations in process data \cite{qin2012,ge2017,ji2022review,zhao2026review}. Reviews describe data-driven models as useful for nonlinear and dynamic processes, including cases where first-principles knowledge or labelled fault data are limited \cite{ji2022review,zhao2026review}. Detection, diagnosis, prognosis, and control are distinct monitoring tasks, and performance on one task does not establish performance on the others \cite{qin2012,zhao2026review}. Accordingly, this paper evaluates sequence energy as a monitoring score and does not assess control actions.
+
+\subsection{Explainability and engineering knowledge}
+Process-monitoring studies have used alarms, feature attributions, and counterfactuals to relate model outputs to information that engineers can inspect \cite{bhakte2023,harinarayan2022}. Bhakte et al. construct local explanations from alarm limits for deep-network monitoring results, while Harinarayan and Shalinie combine model selection with TreeSHAP explanations and counterfactual suggestions in the XFDDC framework \cite{bhakte2023,harinarayan2022}. Allen et al.'s KESA method combines chemical-process knowledge with spatiotemporal learning to detect abnormal process conditions \cite{allen2024}. These examples explain outputs through variables, alarms, or process semantics; the EB-LNN energy value used here is a scalar score and does not itself identify contributing variables or provide a causal explanation \cite{bhakte2023,allen2024}.
+
+\subsection{Physics-informed and knowledge-constrained models}
+Physics-informed neural networks incorporate governing-equation information into data-driven learning, commonly through residual terms in the training objective \cite{raissi2019physics}. In chemical-process modelling, PINNs have been studied for dynamic operations with limited physical knowledge and data, while other work has incorporated physical constraints and data reconciliation into unit-operation models \cite{velioglu2025,mousa2025}. Process knowledge has also been used to constrain anomaly detection: Allen et al. integrate chemical knowledge with spatiotemporal learning, and Li et al. use hierarchical process-semantic constraints in multivariate detection \cite{allen2024,li2026}. These approaches incorporate richer physical or semantic information than the COP ranking objective in this study, which orders historical sequences below the selected generated scenarios (Section~\ref{cop-objective}). The ranking objective therefore aligns scores with the supplied scenarios but does not enforce a complete process model or guarantee constraint satisfaction.
+
+\subsection{Energy-based learning and anomaly scoring}
+Energy-based learning represents compatibility with a scalar energy, and contrastive divergence approximates the learning objective using data and model-generated samples \cite{lecun2006tutorial,hinton2002}. Later energy-based methods use Langevin sampling and replay buffers to generate model samples during training \cite{du2019implicit}. Energy scoring has been applied to multivariate chemical-process fault detection and general anomaly or out-of-distribution detection; deep one-class classification is a related approach that learns a compact representation of normal data \cite{goswami2023energy,zhai2016deep,grathwohl2020classifier,liu2020energy,ruff2018deep}. These studies support evaluating energy as a ranking score on specified datasets, but they do not define it as physical energy, risk, or probability \cite{lecun2006tutorial,goswami2023energy,liu2020energy}. Whether a learned score responds to engineering-relevant directions must therefore be assessed for the process conditions under study.
+
+\subsection{Continuous-time neural sequence models}
+Liquid time-constant networks define recurrent hidden-state dynamics as input-dependent continuous-time systems, and closed-form continuous-time (CfC) networks provide an alternative formulation for sequence updates \cite{hasani2021liquid,hasani2022closed}. These papers describe sequence-modelling architectures; furnace operating limits and anomaly labels are supplied separately in the present study's scenarios and COP-ranking objective (Section~\ref{cop-objective}). The CfC architecture is therefore the temporal backbone in this work, while the engineering meaning of its scores is defined by the selected scenario data and supervision.
+
+\subsection{Evaluation considerations}
+Time-series anomaly-detection benchmarks can produce misleading estimates when their construction or evaluation protocol introduces artefacts \cite{wu2021benchmarks}. In this manuscript, the disturbance probes are controlled observation corruptions and the COP cases are generated scenarios; neither set is treated as a sample of observed plant incidents (Sections~\ref{disturbance-probes} and~\ref{cop-reference}). AUROC summarises ranking performance on the evaluated sample, while average precision depends on class prevalence \cite{saito2015precision,davis2006relationship}. Because the disturbance comparisons use balanced clean and perturbed samples, their average-precision values do not estimate field precision (Section~\ref{study-a-metrics}).
+
+\section{Study A: contrastive energy-landscape characterisation}\label{study-a}
+
+\subsection{Architecture and original training objective}\label{study-a-model}
+
+The original model used a CfC backbone with hidden size 128 and mixed memory. A linear prediction head produced temperature and oxygen forecasts. A multilayer energy head with hidden widths 128 and 64 mapped each hidden state to a scalar; sequence energy was the mean across a 30-observation window.
+
+The training objective was
+
+\begin{equation}
+\mathcal L
+=
+\mathcal L_{\mathrm{pred}}
++\alpha\left[
+\mathbb E(E_+)-\mathbb E(E_-)
++\lambda\mathbb E(E_+^2+E_-^2)
+\right],
+\label{eq:contrastive-objective}
+\end{equation}
+
+with \(\alpha=1\) and \(\lambda=0.1\). Negatives were generated by twenty finite gradient-and-noise updates,
+
+\begin{equation}
+X_{k+1}
+=
+X_k-0.01\nabla_XE(X_k)+0.005\epsilon_k,
+\qquad \epsilon_k\sim\mathcal N(0,I),
+\end{equation}
+
+followed by clipping to \(\pm3\) in standardised coordinates. Replay initialisation had probability 0.75. The energy head evaluated input sequences; it did not select control actions or evaluate candidate future outputs.
+
+The archived training configuration used Adam with a learning rate of $10^{-3}$, batch size 64, a maximum of 200 epochs, gradient-norm clipping at 1.0, and early stopping with patience 20 and minimum improvement $10^{-4}$. Adam is an adaptive first-order stochastic optimisation method \cite{kingma2015}. These values were fixed implementation settings in the archived runs, rather than parameters selected by the present disturbance analysis.
+
+\subsection{Historical data and chronological protocol}\label{study-a-data}
+
+The archived experiment used 470,676 cleaned furnace observations and nine measured input channels. Because observations form a time series, out-of-sample evaluation requires an explicitly defined temporal split; fixed-origin and rolling-origin designs are established alternatives with different trade-offs \cite{tashman2000}. We retained the archived fixed chronological allocation of 80\% training, 10\% validation, and 10\% testing, and split source rows before constructing windows to keep windows within each partition. The 80/10/10 proportions are the settings of this experiment, not a universally optimal ratio. Thirty-observation windows used stride 30 and did not cross source gaps or partition boundaries. This produced 12,412 training, 1,566 validation, and 1,548 test sequences. Scalers were fitted on training windows only.
+
+Three archived runs used seeds 42, 123, and 456. They contained real sensor inputs only; no COP scenarios or PINN-derived features were used in their training.
+
+\subsection{Disturbance probes}\label{disturbance-probes}
+
+Fourteen probes covered four families:
+
+\begin{enumerate}
+  \item Gaussian noise independently added to every standardised input at 0.1, 0.25, 0.5, 1, and 2 training standard deviations;
+  \item simultaneous positive bias of every channel by 1, 2, or 3 standard deviations;
+  \item a window-relative temperature ramp ending at 7.6573, 15.3145, or 30.6291$^\circ$C; and
+  \item a window-relative oxygen ramp ending at 1.1559, 2.3118, or 4.6237 percentage points.
+\end{enumerate}
+
+Targets remained unchanged. These are observation-corruption probes, not simulated physical interventions. Higher energy was fixed as the abnormal direction.
+
+\subsection{Metrics, uncertainty, and provenance}\label{study-a-metrics}
+
+AUROC and average precision (AP) compared clean and perturbed energies. AP used equal numbers of clean and perturbed windows and therefore reflects 50\% evaluation prevalence, not field precision. Paired energy change was
+\(\Delta E_i=E(\widetilde X_i)-E(X_i)\).
+
+We distinguished sample SD across the three runs from temporal sampling uncertainty. Conditional 95\% intervals used 1,000 paired block-bootstrap replicates, following block-resampling methods for dependent observations \cite{kunsch1989}. Primary blocks contained up to 30 consecutive windows and did not cross source gaps; 10- and 60-window blocks were sensitivity checks. These intervals are conditional on the archived models and evaluated disturbances.
+
+All 42 case/seed metrics were recomputed from raw score arrays. The archive SHA-256 was
+\nolinkurl{2b699feec8159476e70f939bc31f2c32247d873ae58eb04890564a827bddf77a},
+and the matching cleaned source SHA-256 was
+\nolinkurl{bbed82daf26490411b66c44814644763a037842b4cad4f330d1fca00ad4b6630}.
+
+\section{Study B: COP-informed scenario alignment}\label{study-b}
+
+\subsection{Controlled engineering reference}\label{cop-reference}
+
+Scenario design was grounded in a facility-controlled internal Critical Operating Parameter document, treated as the authoritative unit-specific furnace safety-envelope reference.\footnote{The unit identifier, company, document number, revision, and controlled contents are withheld. Access is governed by the facility's document-control process.} Process-engineering interpretation translated the controlled envelope into candidate ranges and acceptance rules. Table~\ref{tab:scenario-definitions} lists the resulting generator settings and acceptance rules.
+
+\subsection{PINN reachability audit and analytical generation}\label{pinn-generation}
+
+A trained four-layer PINN learned an effective thermal coefficient
+\(\theta_{\mathrm{eff}}\approx0.6797\) and stoichiometric air--fuel ratio
+\(AFR_{\mathrm{stoich}}\approx17.47\). Before direct use of its MLP head, 200,000 candidates were evaluated across broad fringe envelopes. Predicted outlet temperature remained within 302.56--337.99$^\circ$C. No candidate reached the flame-out criterion below 250$^\circ$C or overheating criterion above 460$^\circ$C.
+
+The final generator therefore used analytical combustion and energy balances parameterised by the PINN-learned quantities. Candidate controls were sampled with a Latin hypercube, a stratified design for exploring input ranges in computational experiments \cite{mckay1979}, and filtered by deterministic acceptance rules. AR(1) coloured variation was added using historical autocorrelation estimates. Rejection sampling continued until each scenario contained 25,000 accepted rows.
+
+\begin{table*}[t]
+\centering
+\caption{Final COP-informed scenario definitions. Candidate settings are generator controls; acceptance rules define retained rows.}
+\label{tab:scenario-definitions}
+\small
+\begin{tabular}{@{}p{0.05\textwidth}p{0.12\textwidth}p{0.33\textwidth}p{0.34\textwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Scenario} & \textbf{Principal candidate controls} & \textbf{Acceptance rule} \\
+\midrule
+S1 & Flame-out & Cold inlet, fuel indicated available, restricted air, and 0--5\% effective heat release & Outlet temperature $<250^\circ$C, excess $O_2<1\%$, and fuel-gas flow $>1800$ Nm$^3$/h \\
+S2 & Air leak & Wide damper and draft from $-12$ to $-9$ mmH$_2$O & Draft $<-9$ mmH$_2$O and excess $O_2>6\%$ \\
+S3 & Tube rupture and overheating & Process flow 30--100 kbbl/day, fuel-gas flow 3000--5000 Nm$^3$/h, and bridgewall temperature 900--1100$^\circ$C & Outlet temperature $>460^\circ$C \\
+S4 & Positive pressure & Draft from $+10$ to $+15$ mmH$_2$O & Draft $>+10$ mmH$_2$O \\
+S5 & Fuel trip & Fuel-gas flow 0--50 Nm$^3$/h and pressure 0--0.3 kg/cm$^2$g & Fuel-gas flow $<50$ Nm$^3$/h, pressure $<0.8$ kg/cm$^2$g, and temperature rise $<10^\circ$C \\
+S6 & Fuel contamination & Indicated fuel-gas flow 1200--1600 Nm$^3$/h and effective lower heating value 60--85\% & Effective thermal-gain ratio from 0.60 to 0.85 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+This method is described as \emph{PINN-parameterised analytical generation}, not direct PINN fringe prediction.
+
+\subsection{Explicit COP ranking objective}\label{cop-objective}
+
+The final model retained the CfC backbone, prediction head, and energy head. Historical and synthetic sequences both contributed to prediction MSE. Historical sequences alone formed contrastive positives; Langevin samples remained unlabelled model negatives. COP-informed sequences received a separate ranking term:
+
+\begin{align}
+\mathcal L_{\mathrm{final}}
+&=
+\mathcal L_{\mathrm{pred}}
++\alpha\mathcal L_{\mathrm{CD}}
++\beta\mathcal L_{\mathrm{COP}},\\
+\mathcal L_{\mathrm{COP}}
+&=
+\max\left(0,m+E(x_{\mathrm{safe}})-E(x_{\mathrm{COP}})\right).
+\label{eq:cop-loss}
+\end{align}
+
+Here, \(x_{\mathrm{safe}}\) denotes a historical reference sequence. Its label identifies its data source and carries no independent safety certification. The final settings were \(\alpha=1\), \(\beta=1\), \(\lambda=0.1\), and margin \(m=1\). The selected sampler used 20 steps, gradient step 0.01, noise scale 0.005, and replay probability 0.75. The contrastive and sampler settings were selected in a prior 30-trial Bayesian campaign, a sequential method for allocating evaluations using results from earlier trials \cite{snoek2012practical}. The campaign searched six parameters: \(\alpha\), \(\lambda\), Langevin steps, gradient step, noise scale, and replay probability. It selected configurations by validation prediction MSE, with seed 42 and the ordinary training protocol held fixed: Adam at learning rate \(10^{-3}\), batch size 64, at most 200 epochs, gradient-norm clipping at 1.0, and early stopping with patience 20 and minimum improvement \(10^{-4}\) \cite{kingma2015}. The 30-trial budget was the completed campaign size, not a literature-derived optimum. The COP-specific weight \(\beta\) and margin \(m\) were set to 1 for this study and were not included in that campaign; their effect was not separately tuned or isolated.
+
+The supervision was binary at sequence level. Every historical sequence received label 0 and every generated COP sequence received label 1. The six scenario identifiers were used to construct internally consistent sequences and to report scenario-wise evaluation, but they were not supplied to the model as six class labels. Thus, the ranking loss taught a common historical-versus-COP distinction; differences among flame-out, air leak, tube rupture, positive pressure, fuel trip, and fuel contamination energies emerged from their input features rather than a scenario-specific classification objective.
+
+\subsection{Training and COP energy analysis}\label{cop-evaluation}
+
+The final dataset contained 470,676 historical and 150,000 generated rows. Length-30, stride-30 construction produced 15,689 historical and 4,998 synthetic sequences. A hazard-stratified random split yielded 16,549 training, 2,069 validation, and 2,069 mixed-test sequences. Stratification was used to retain each scenario group in the partitions, following established stratified evaluation practice \cite{kohavi1995}. Every scenario family was represented across the splits, so this protocol evaluates separation within the supplied families rather than generalisation to a held-out family.
+
+The final CUDA run used one seed, completed 79 epochs, and retained epoch 59. Scenario analysis used all saved group energies across the training, validation, and test partitions. Table~\ref{tab:cop-energy} therefore describes the full archive. Only the mixed-test prediction errors are restricted to test sequences. In addition to AUROC, AP, and historical 99th-percentile exceedance, we calculated:
+
+\begin{align}
+\Delta\overline E_s &= \overline E_s-\overline E_{\mathrm{hist}},\\
+G_s &= \min E_s-\max E_{\mathrm{hist}},
+\end{align}
+
+where \(\Delta\overline E_s\) is the mean energy gap and \(G_s\) is the observed support gap. A positive \(G_s\) means no overlap in the archived arrays.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig3_severity_response.png}
+\caption{Severity response for the four disturbance families. Mean trends do not imply that every window moves monotonically uphill in energy.}
+\label{fig:severity-response}
+\end{figure*}
+
+\section{Results}\label{results}
+
+\subsection{Study A: directional and severity-dependent response}\label{study-a-results}
+
+Across the disturbances in Table~\ref{tab:energy_characterisation}, the case-weighted AUROC was \(0.8092\pm0.0240\), and pooled AP was
+\(0.8558\pm0.0198\). Giving the four families equal weight produced AUROC
+\(0.7960\pm0.0258\), with a primary conditional temporal interval of
+\([0.7855,0.8087]\). The difference reflects the five Gaussian-noise cases receiving greater weight in the case-wise statistic.
+
+Noise response increased sharply with severity. AUROC was
+\(0.5861\pm0.0270\) at 0.1 SD and \(0.9973\pm0.0015\) at 0.5 SD; noise at 1 and 2 SD gave complete observed separation. Uniform positive bias rose from \(0.6037\pm0.1081\) at 1 SD to \(0.9718\pm0.0391\) at 3 SD.
+
+Oxygen drift was the clearest blind spot. Ramps ending at 1.5 and 3 SD produced AUROC \(0.4956\pm0.0141\) and \(0.5160\pm0.0337\), with temporal intervals including chance. Energy increased in only 43.8\% and 45.4\% of paired windows. The 6-SD oxygen ramp improved to \(0.8290\pm0.0931\).
+
+Temperature response was stronger but seed-sensitive at the lowest level. The three seed AUROCs for the 1.5-SD endpoint were 0.8596, 0.3861, and 0.7010. Larger endpoints reached \(0.9651\pm0.0341\) and 1.000. Figure~\ref{fig:severity-response} summarises the severity-dependent responses across the four disturbance families.
+
+
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Retrospective detection: seed means/SD and conditional 95 percent temporal-block AUROC intervals. AP uses balanced labels.}
+\label{tab:energy_characterisation}
+\resizebox{0.96\textwidth}{!}{\begin{tabular}{lrrrrr}
+\toprule
+Case & Mean AUROC & Seed SD & Mean AP & 95\% CI low & 95\% CI high \\
+\midrule
+Noise 0.1 SD & 0.5861 & 0.0270 & 0.5797 & 0.5711 & 0.6054 \\
+Noise 0.25 SD & 0.8581 & 0.0400 & 0.8587 & 0.8272 & 0.8905 \\
+Noise 0.5 SD & 0.9973 & 0.0015 & 0.9977 & 0.9944 & 0.9993 \\
+Noise 1 SD & 1.0000 & 0.0000 & 1.0000 & 1.0000 & 1.0000 \\
+Noise 2 SD & 1.0000 & 0.0000 & 1.0000 & 1.0000 & 1.0000 \\
+Bias +1 SD & 0.6037 & 0.1081 & 0.5574 & 0.5671 & 0.6425 \\
+Bias +2 SD & 0.8567 & 0.0786 & 0.8335 & 0.8205 & 0.8909 \\
+Bias +3 SD & 0.9718 & 0.0391 & 0.9784 & 0.9554 & 0.9852 \\
+Temp drift: end +1.5 SD & 0.6489 & 0.2410 & 0.7061 & 0.6204 & 0.6831 \\
+Temp drift: end +3 SD & 0.9651 & 0.0341 & 0.9745 & 0.9444 & 0.9841 \\
+Temp drift: end +6 SD & 1.0000 & 0.0000 & 1.0000 & 1.0000 & 1.0000 \\
+$O_2$ drift: end +1.5 SD & 0.4956 & 0.0141 & 0.4978 & 0.4746 & 0.5189 \\
+$O_2$ drift: end +3 SD & 0.5160 & 0.0337 & 0.5284 & 0.4836 & 0.5533 \\
+$O_2$ drift: end +6 SD & 0.8290 & 0.0931 & 0.8042 & 0.7946 & 0.8642 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\subsection{The contrastive gap is not a physical margin}\label{energy-scale}
+
+At the selected epoch for each Study A model, positive and negative mean energies were approximately \(-5\) and \(+5\), producing gaps near 10. For independently adjustable, separable scalar scores,
+
+\[
+\ell(e_+,e_-)=e_+-e_-+\lambda(e_+^2+e_-^2)
+\]
+
+has stationary values \(e_+^*=-1/(2\lambda)\) and \(e_-^*=1/(2\lambda)\). With \(\lambda=0.1\), the preferred values are exactly \(-5\) and \(+5\). The observed scale is therefore consistent with regularisation rather than thermodynamic energy or calibrated risk. The oxygen blind spot demonstrates why a saturated training gap cannot establish broad monitoring sensitivity.
+
+\subsection{Study B: COP-aligned energy regions}\label{study-b-results}
+
+All six generators reached 25,000 accepted rows. Final training took 32,096 seconds (8.92 h), stopped after 79 epochs, and retained epoch 59. The final contrastive gap was 9.99995, and training and validation COP-ranking losses were zero at termination. Mixed-test RMSE was 0.6955$^\circ$C for temperature and 0.9433 percentage points for oxygen.
+
+Historical energy had mean \(-5.007\), SD 0.011, 99th percentile \(-4.982\), and observed maximum \(-4.667\). Scenario means ranged from 3.939 to 5.421. Every scenario achieved AUROC 1.000, AP approximately 1.000, and 100\% exceedance above the historical 99th percentile. Figure~\ref{fig:cop-energy} shows the corresponding group distributions.
+
+\begin{table*}[t]
+\centering
+\caption{COP scenario energy analysis. The support gap is the scenario minimum minus the historical maximum in the archived arrays.}
+\label{tab:cop-energy}
+\scriptsize
+\resizebox{0.96\textwidth}{!}{\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Group} & \textbf{Sequences} & \textbf{Mean energy} & \textbf{Energy SD} & \textbf{Mean gap} & \textbf{Support gap} & \textbf{AUROC} \\
+\midrule
+Historical & 15,689 & $-5.007$ & 0.011 & -- & -- & -- \\
+S1 Flame-out & 833 & 4.695 & 0.011 & 9.702 & 9.324 & 1.000 \\
+S2 Air leak & 833 & 3.939 & 0.152 & 8.946 & 8.056 & 1.000 \\
+S3 Tube rupture & 833 & 4.937 & 0.013 & 9.944 & 9.567 & 1.000 \\
+S4 Positive pressure & 833 & 4.957 & 0.058 & 9.964 & 9.260 & 1.000 \\
+S5 Fuel trip & 833 & 5.421 & 0.016 & 10.428 & 10.032 & 1.000 \\
+S6 Fuel contamination & 833 & 4.696 & 0.075 & 9.703 & 9.099 & 1.000 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig2_final_cop_energy.png}
+\caption{Energy distributions for historical operation and COP-informed scenarios. Complete separation is evidence of successful ranking supervision on the supplied scenario families, not unseen-hazard discovery.}
+\label{fig:cop-energy}
+\end{figure*}
+
+Air leak had the smallest mean and support gaps and the widest scenario distribution, but its minimum remained 8.056 energy units above the largest historical score. Fuel trip had the highest mean energy. This ordering must not be interpreted as a severity ranking: the objective required separation by a common margin but did not encode relative risk among scenarios.
+
+Prediction and energy behaviour also differed. Tube rupture had the largest temperature RMSE (2.267$^\circ$C), while fuel contamination had the largest oxygen RMSE (3.491 percentage points), followed by positive pressure (1.618). Perfect energy separation therefore did not imply equally accurate within-scenario prediction.
+
+\clearpage
+% Start the Discussion with a full-height text column after the Results float page.
+\makeatletter
+\global\@colht\textheight
+\global\@colroom\textheight
+\global\vsize\textheight
+\makeatother
+\section{Discussion}\label{discussion}
+
+\subsection{Disturbance sensitivity and engineering relevance}\label{landscape-semantics}
+
+In Study A, the contrastive objective separated historical sequences from model-generated negatives by approximately ten energy units. Yet the two lower oxygen drifts produced almost the same ranking as chance. A large training gap can therefore coexist with poor sensitivity to a disturbance on a specific furnace measurement. The paired-window results help explain this finding. At both drift levels, fewer than half of the affected windows received a higher score than their clean counterparts.
+
+\subsection{COP separation and monitoring implications}\label{cop-establishes}
+
+In Study B, even the lowest air-leak score exceeded the highest historical score by 8.056 energy units. Air leak had the smallest such gap among the six families. This ordering is consistent with the training objective, which assigned all generated scenarios the same abnormal label. The scenarios' relative scores have no established interpretation as degrees of hazard.
+
+For an engineer inspecting a high score, the relevant question is which measured conditions satisfy an operating rule. The score alone cannot identify the responsible variable, estimate incident probability, or justify a trip. Its prospective role is advisory alongside the existing control and safety systems.
+
+\subsection{Limitations and future work}\label{limitations}
+
+Study A reused three archived runs and fourteen artificial observation disturbances. These probes sample a small part of the score surface. Its global shape, causal process relationships, and closed-loop stability remain untested. Dynamic furnace simulation could extend the analysis to physically coupled fault trajectories before any hardware or control evaluation.
+
+Study B used one training seed, a random sequence split, and prediction targets from the same observation. The two studies also differed in their data and disturbance definitions. A direct estimate of the contribution of COP ranking would require training on the same data with and without the ranking term across several seeds. A forecasting evaluation would require future targets and chronological partitioning before window construction. The archived checkpoints, scalers, histories, hashes, and energy arrays support score analysis. Matching the available generated rows to the exact server training run remains a provenance requirement for an independent replication.
+
+All six scenario families appeared in training and evaluation. Holding out each family in turn would test transfer to unfamiliar generated conditions. Performance on actual incidents remains an open question. An operational evaluation would require labelled plant events, thresholds agreed against the controlled COP document before testing, and measurement of nuisance alarms, drift, and detection delay at realistic fault prevalence.
+
+\section{Conclusion}\label{conclusion}
+
+The contrastively trained EB-LNN responded strongly to large disturbances across all channels but ranked the two lower oxygen drifts near chance. A separately trained model with COP supervision assigned higher energy to every archived sequence from the six generated scenario families than to any historical sequence. Together, these findings show why a learned furnace monitoring score needs an explicit engineering reference for interpretation. Validation on labelled plant incidents is needed to establish its value for operational monitoring.
+
+\section*{Acknowledgment}
+
+The authors would like to acknowledge Universiti Teknologi PETRONAS (UTP) for providing the institutional support, academic environment, and computational resources necessary to conduct this research. This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors.
+
+\bibliographystyle{IEEEtran}
+\bibliography{manuscript_references}
+
+\end{document}

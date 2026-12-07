@@ -85,6 +85,9 @@ This forces the network to develop an understanding that is both:
 
 ### Current Studies
 
+- [Energy-landscape manuscript and figures](./docs/research/energy_analysis/README.md)
+- [Controlled COP-ranking ablation: setup, tests and run commands](./ablation-cop/README.md)
+
 #### 1. **Pilot Study: Furnace Thermodynamic System** 🔥
 - **Status**: ✅ Complete
 - **Location**: [`pilot-study/`](./pilot-study/)

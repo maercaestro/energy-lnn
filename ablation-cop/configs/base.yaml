@@ -1,0 +1,65 @@
+experiment: cop-ablation-v1
+seeds: [42, 123, 456]
+
+# The only intended difference between A0 and A1 is cop.beta. H (historical
+# only) is an additional reference arm that reproduces the Study A training set.
+arms:
+  H:
+    description: Historical windows only; no synthetic data, beta = 0
+    use_synthetic: false
+    beta: 0.0
+  A0:
+    description: Historical + synthetic COP windows in the prediction loss; synthetic excluded from contrastive positives; beta = 0
+    use_synthetic: true
+    beta: 0.0
+  A1:
+    description: Identical to A0 plus COP margin-ranking, beta = 1
+    use_synthetic: true
+    beta: 1.0
+
+data:
+  real_csv: dataset/cleaned_furnace_data.csv
+  edge_csv: dataset/edge_cases_cop_v3.csv
+  seq_len: 30
+  horizon: 1
+  stride: 30
+  val_size: 0.1
+  test_size: 0.1
+  batch_size: 64
+
+model:
+  hidden_size: 128
+  ebm_hidden_dims: [128, 64]
+  mixed_memory: true
+
+training:
+  epochs: 200
+  learning_rate: 0.001
+  patience: 20
+  min_delta: 0.0001
+  grad_clip: 1.0
+  device: auto
+  checkpoint_metric: val_hist_forecast_mse
+
+eblnn:
+  alpha: 1.0
+  l2_reg: 0.1          # the manuscript's lambda
+  cd_margin: 0.0
+  energy_clamp: 20.0
+  buffer_capacity: 10000
+  buffer_prob: 0.75
+  langevin: {n_steps: 20, step_size: 0.01, noise_scale: 0.005, clip_x: 3.0}
+
+cop:
+  margin: 1.0
+  pairing: all_pairs   # "cyclic" reproduces the archived Study B trainer
+
+evaluation:
+  noise_sigmas: [0.1, 0.25, 0.5, 1.0, 2.0]
+  bias_shifts: [1.0, 2.0, 3.0]
+  drift_features: [current_temp, current_o2]
+  drift_rates: [0.05, 0.1, 0.2]     # standardised units per step; endpoints 1.5, 3, 6 SD at 30 steps
+  probe_seed: 20261207
+  calibration_fpr: 0.01
+  inference_batch_size: 256
+  bootstrap: {replicates: 1000, block_lengths: [10, 30, 60], seed: 20261207}
